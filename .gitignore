@@ -9,4 +9,10 @@ xcuserdata/
 *.p12
 *.mobileprovision
 .env
+.env.*
+__pycache__/
+.swiftpm/
+env/
+*.ipa
+*.xcarchive/
 

@@ -77,7 +77,7 @@ struct DirectoryView: View {
     }
     private func filter(_ entry: JSON) -> BrowseFilter {
         switch mode {
-        case "collections": BrowseFilter(kind: kind, collection: entry["id"].string)
+        case "collections": BrowseFilter(kind: kind, collection: entry["id"].string, collectionRole: entry["system_role"].string)
         case "contributors": BrowseFilter(kind: kind, contributors: [entry.string])
         default: BrowseFilter(kind: kind, tag: entry["name"].string)
         }
@@ -124,9 +124,17 @@ struct FacesView: View {
     @State private var removing: JSON?
     @State private var merging: JSON?
     @State private var mergeSheet: String?
+    @State private var query = ""
+    @State private var status = ""
 
     var body: some View {
         List {
+            Picker("Status", selection: $status) {
+                Text("All").tag("")
+                Text("Pending").tag("pending")
+                Text("Automatic").tag("automatic")
+                Text("Confirmed").tag("confirmed")
+            }
             ForEach(faces, id: \.self) { face in
                 VStack(alignment: .leading, spacing: 10) {
                     EncodedPreview(value: face["preview"].string)
@@ -159,6 +167,12 @@ struct FacesView: View {
             else if faces.isEmpty { ContentUnavailableView("No faces", systemImage: "person.crop.rectangle") }
         }
         .navigationTitle(mergeSource == nil ? "Faces" : "Choose person to keep")
+        .searchable(text: $query, prompt: "Person or photo")
+        .onSubmit(of: .search) { Task { await load(reset: true) } }
+        .onChange(of: query) { old, value in
+            if value.isEmpty && !old.isEmpty { Task { await load(reset: true) } }
+        }
+        .onChange(of: status) { _, _ in Task { await load(reset: true) } }
         .task { if faces.isEmpty { await load(reset: true) } }
         .refreshable { await load(reset: true) }
         .sheet(isPresented: Binding(get: { mergeSheet != nil }, set: { if !$0 { mergeSheet = nil } })) {
@@ -211,6 +225,7 @@ struct FacesView: View {
         do {
             var values: [String: JSON] = [
                 "include_nsfw": .bool(app.nsfw), "nsfw_only": .bool(app.nsfw), "offset": .integer(reset ? 0 : offset),
+                "query": .string(query), "status": .string(status),
             ]
             if let personID { values["person_id"] = .string(personID) }
             let result = try await app.api().call(personID == nil ? "face-groups" : "face-gallery", values)

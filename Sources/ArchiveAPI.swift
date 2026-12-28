@@ -231,7 +231,7 @@ actor ArchiveAPI {
         if http.statusCode == 401 { throw CanalaveError.session }
         guard (200...299).contains(http.statusCode) else { throw CanalaveError.http(http.statusCode) }
         if http.statusCode == 204 { return .object([:]) }
-        guard data.count <= 2 * 1024 * 1024 else { throw CanalaveError.response }
+        guard data.count <= 8 * 1024 * 1024 else { throw CanalaveError.response }
         return try JSONDecoder().decode(JSON.self, from: data)
     }
 }

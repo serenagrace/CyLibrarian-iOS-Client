@@ -69,6 +69,7 @@ struct BrowseFilter: Hashable, Sendable {
     var kind = "media"
     var query = ""
     var collection: String?
+    var collectionRole: String?
     var contributors: [String] = []
     var tag = ""
     var includeTags: [String] = []

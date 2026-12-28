@@ -93,6 +93,7 @@ struct ReviewView: View {
             EncodedPreview(value: item["preview"].string)
             Text(item["name"].string).font(.headline)
             Text(item["classification"].string).foregroundStyle(.secondary)
+            if item["kind"].string == "text" { Text(item["excerpt"].string).textSelection(.enabled) }
         }
         if mode == "faces" {
             Section("Person") {
@@ -180,7 +181,7 @@ struct ReviewView: View {
             let result = try await app.api().call("pending-trash", [
                 "item_ids": .array([entry["id"]]), "include_nsfw": .bool(app.nsfw),
             ])
-            if result.object["found"] != nil && !result["found"].bool { throw CanalaveError.rejected }
+            guard result["moved"].int == 1 else { throw CanalaveError.rejected }
             entries.removeAll { $0["id"] == entry["id"] }
             offset = max(0, offset - 1)
         } catch { app.report(error) }
@@ -202,6 +203,7 @@ struct ReviewView: View {
             } else {
                 operation = mode == "pending" ? "pending-images" : "deletion-list"
                 args["offset"] = .integer(reset ? 0 : offset)
+                if mode == "pending" { args["nsfw_only"] = .bool(app.nsfw) }
                 let result = try await app.api().call(operation, args)
                 let incoming = result["items"].array
                 if reset { entries = incoming; offset = incoming.count }

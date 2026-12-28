@@ -30,7 +30,7 @@ final class ArchiveTests: XCTestCase {
                           session: URLSession(configuration: settings))
     }
 
-    private func login(_ request: URLRequest) -> (Int, [String: String], JSON)? {
+    nonisolated private func login(_ request: URLRequest) -> (Int, [String: String], JSON)? {
         request.url?.lastPathComponent == "login"
             ? (200, ["Set-Cookie": "__Secure-canalave=test; Path=/; Secure"], .object(["found": .bool(true)])) : nil
     }
@@ -114,6 +114,51 @@ final class ArchiveTests: XCTestCase {
         }
         XCTAssertEqual(logins, 1)
         await api.close()
+    }
+
+    func testUploadUsesDigestAndEncodedNames() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        try Data("abc".utf8).write(to: file)
+        let digest = try FileDigest.sha256(file)
+        XCTAssertEqual(digest, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        var uploaded = false
+        let api = api { request in
+            if let value = self.login(request) { return value }
+            XCTAssertEqual(request.url?.path, "/canalave/mobile/upload")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-Content-SHA256"), digest)
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-Filename"), Data("photo one.jpg".utf8).base64EncodedString())
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-Contributor"), Data("Fixture User".utf8).base64EncodedString())
+            uploaded = true
+            return (200, [:], .object(["found": .bool(true)]))
+        }
+        _ = try await api.upload(file: file, name: "photo one.jpg", contributor: "Fixture User", digest: digest)
+        XCTAssertTrue(uploaded)
+        await api.close()
+    }
+
+    func testFailedRenewalStopsAfterOneRetry() async throws {
+        var calls = 0
+        let api = api { request in
+            if let value = self.login(request) { return value }
+            calls += 1
+            return (401, [:], .object([:]))
+        }
+        do {
+            _ = try await api.call("status")
+            XCTFail("Unauthorized response accepted")
+        } catch CanalaveError.session {} catch { XCTFail("Unexpected error: \(error)") }
+        XCTAssertEqual(calls, 2)
+        await api.close()
+    }
+
+    func testPortalSecretsUseCanonicalDistinctOrigins() {
+        XCTAssertEqual(Vault.account("password", origin: "https://ARCHIVE.test/"),
+                       Vault.account("password", origin: "https://archive.test"))
+        XCTAssertNotEqual(Vault.account("password", origin: "https://one.test"),
+                          Vault.account("password", origin: "https://two.test"))
+        XCTAssertNotEqual(Vault.account("password", origin: "https://one.test"),
+                          Vault.account("certificate", origin: "https://one.test"))
     }
 
     func testIncrementalRemovalAdjustsOffsetAndTimeline() async throws {

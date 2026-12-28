@@ -83,7 +83,7 @@ final class BrowseModel: ObservableObject {
 
     func apply(id: String, result: JSON, operation: String, arguments: [String: JSON], nsfw: Bool) -> Bool {
         guard result["found"].bool else { return false }
-        if operation == "item-trash" || operation == "trash-restore" || operation == "series-create" { return true }
+        if ["item-trash", "trash-restore", "series-create", "series-add"].contains(operation) { return true }
         if operation == "tag" {
             let excluded = Set(filter.excludeTags.map { $0.lowercased() })
             if !excluded.isDisjoint(with: result["applied_tags"].strings.map { $0.lowercased() }) { return true }
@@ -126,6 +126,7 @@ struct BrowseView: View {
     @State private var collectionPrompt = false
     @State private var collections: [JSON] = []
     @State private var confirmTrash = false
+    @State private var purge = false
     @State private var rangeStart: Int?
     @State private var rangeSelection: Set<String> = []
 
@@ -198,6 +199,12 @@ struct BrowseView: View {
                     Button("Refresh", systemImage: "arrow.clockwise") { load(reset: true) }
                     Button("Select all loaded", systemImage: "checkmark.circle") { model.selected = Set(model.items.map(\.id)) }
                     if !model.selected.isEmpty { Button("Clear selection") { model.selected.removeAll() } }
+                    if let collection = model.filter.collection, !model.selected.isEmpty {
+                        Button("Remove from collection") {
+                            Task { await mutate("collection-change", ["collection_id": .string(collection), "add": .bool(false)]) }
+                        }
+                    }
+                    if model.filter.trash { Button("Empty Trash", role: .destructive) { purge = true } }
                     if !model.years.isEmpty {
                         Menu("Jump to year") {
                             ForEach(model.years, id: \.self) { year in
@@ -220,7 +227,9 @@ struct BrowseView: View {
                     if !model.filter.trash {
                         Button("Tag", systemImage: "tag") { tagPrompt = true }
                         Button("Collection", systemImage: "folder.badge.plus") { Task { await loadCollections() } }
-                        Button("Archive", systemImage: "archivebox") { Task { await archiveSelection() } }
+                        Button(model.filter.collectionRole == "archive" ? "Unarchive" : "Archive", systemImage: "archivebox") {
+                            Task { await archiveSelection() }
+                        }
                     }
                     Button(model.filter.trash ? "Restore" : "Trash", systemImage: model.filter.trash ? "arrow.uturn.backward" : "trash") {
                         if model.filter.trash { Task { await mutate("trash-restore", [:]) } }
@@ -242,6 +251,18 @@ struct BrowseView: View {
         .confirmationDialog("Move selected items to Trash?", isPresented: $confirmTrash) {
             Button("Move to Trash", role: .destructive) { Task { await mutate("item-trash", [:]) } }
         } message: { Text("Items can be restored from Trash.") }
+        .confirmationDialog("Permanently empty Trash?", isPresented: $purge) {
+            Button("Queue permanent deletion", role: .destructive) {
+                Task {
+                    do {
+                        _ = try await app.api().call("trash-queue-purge", [
+                            "confirmed": .bool(true), "include_nsfw": .bool(app.nsfw), "nsfw_only": .bool(app.nsfw),
+                        ])
+                        app.error = "Permanent deletion queued. Refresh Trash to check progress."
+                    } catch { app.report(error) }
+                }
+            }
+        } message: { Text("This cannot be undone. The server deletes the matching Trash in the background, including both photo and text items.") }
         .confirmationDialog("Add to collection", isPresented: $collectionPrompt) {
             ForEach(collections, id: \.self) { collection in
                 Button(collection["name"].string) {
@@ -291,7 +312,7 @@ struct BrowseView: View {
         .clipShape(RoundedRectangle(cornerRadius: item.isText ? 12 : 4))
         .matchedTransitionSource(id: item.id, in: transition)
         .accessibilityLabel(item.isText ? item.title : "Photo \(index + 1), \(item.date)")
-        .accessibilityIdentifier("item-\(index)")
+        .accessibilityIdentifier("item-\(item.id)")
         .onLongPressGesture {
             if model.selected.contains(item.id) { model.selected.remove(item.id) }
             else { model.selected.insert(item.id) }
@@ -360,7 +381,9 @@ struct BrowseView: View {
             guard let archive = result["collections"].array.first(where: { $0["system_role"].string == "archive" }) else {
                 throw CanalaveError.rejected
             }
-            await mutate("collection-change", ["collection_id": archive["id"], "add": .bool(true), "local_role": .string("archive")])
+            await mutate("collection-change", [
+                "collection_id": archive["id"], "add": .bool(model.filter.collectionRole != "archive"), "local_role": .string("archive"),
+            ])
         } catch { app.report(error) }
     }
 

@@ -24,6 +24,8 @@ struct ItemView: View {
     @State private var sharedFile: URL?
     @State private var series = false
     @State private var createdSeriesID: String?
+    @State private var seriesChange: JSON?
+    @State private var pickSeries = false
 
     init(items: [LibraryItem], initial: String, trash: Bool = false, parentID: String? = nil,
          changed: @escaping (String, JSON, String, [String: JSON]) -> Void = { _, _, _, _ in }) {
@@ -44,7 +46,10 @@ struct ItemView: View {
         TabView(selection: $selected) {
             ForEach(items) { item in
                 Group {
-                    if item.isText { TextReader(id: parentID ?? item.id, page: parentID == nil ? nil : items.firstIndex(of: item)) }
+                    if trash && item.isText {
+                        ContentUnavailableView("Restore to read this text", systemImage: "doc.text")
+                    } else if trash { RemoteImage(id: item.id, trash: true) }
+                    else if item.isText { TextReader(id: parentID ?? item.id, page: parentID == nil ? nil : items.filter(\.isText).firstIndex(of: item)) }
                     else if item.isVideo { VideoPage(id: item.id, active: selected == item.id) }
                     else { RemoteImage(id: item.id, trash: trash, full: !trash) }
                 }
@@ -97,9 +102,7 @@ struct ItemView: View {
                                     if await mutate("series-create", [:]) { series = true }
                                 }
                             }
-                            NavigationLink("Add to existing series") {
-                                SeriesPicker(itemID: selected, kind: current?.isText == true ? "text" : "media")
-                            }
+                            Button("Add to existing series") { pickSeries = true }
                         }
                         if app.configuration.developer {
                             Button("Mark NSFW") { Task { _ = await mutate("classify", ["nsfw": .bool(true)]) } }
@@ -141,8 +144,23 @@ struct ItemView: View {
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { info = false } } }
             }
         }
-        .sheet(isPresented: $series, onDismiss: { if createdSeriesID != nil { dismiss() } }) {
+        .sheet(isPresented: $series, onDismiss: {
+            if let seriesChange {
+                changed(actionID, seriesChange, "series-create", [:])
+                dismiss()
+            }
+        }) {
             NavigationStack { SeriesView(id: createdSeriesID ?? actionID) }
+        }
+        .sheet(isPresented: $pickSeries, onDismiss: {
+            if let seriesChange { changed(actionID, seriesChange, "series-add", [:]); dismiss() }
+        }) {
+            NavigationStack {
+                SeriesPicker(itemID: actionID, kind: current?.isText == true ? "text" : "media") { result in
+                    seriesChange = result
+                    pickSeries = false
+                }
+            }
         }
         .sheet(isPresented: $showShare, onDismiss: clearShare) {
             if let sharedFile { ActivityShare(url: sharedFile) }
@@ -198,9 +216,13 @@ struct ItemView: View {
             if operation == "collection-change" { payload["item_kind"] = .string(current?.isText == true ? "text" : "media") }
             let result = try await app.api().call(operation, payload)
             guard result["found"].bool else { throw CanalaveError.rejected }
-            changed(actionID, result, operation, arguments)
-            if operation == "series-create" { createdSeriesID = result["series_id"].string }
-            else if operation != "item-trash" && operation != "trash-restore" { await load() }
+            if operation == "series-create" {
+                createdSeriesID = result["series_id"].string
+                seriesChange = result
+            } else {
+                changed(actionID, result, operation, arguments)
+                if operation != "item-trash" && operation != "trash-restore" { await load() }
+            }
             return true
         } catch { app.report(error); return false }
     }
@@ -387,8 +409,10 @@ struct SeriesView: View {
         loading = true
         defer { loading = false }
         do {
-            data = try await app.api().call("series-get", ["series_id": .string(id), "include_nsfw": .bool(app.nsfw)])
-            pages = data["pages"].array
+            let result = try await app.api().call("series-get", ["series_id": .string(id), "include_nsfw": .bool(app.nsfw)])
+            guard result["found"].bool else { throw CanalaveError.rejected }
+            data = result
+            pages = result["pages"].array
         } catch { app.report(error) }
     }
     @discardableResult private func action(_ operation: String, _ values: [String: JSON]) async -> Bool {
@@ -407,6 +431,7 @@ struct SeriesPicker: View {
     @Environment(\.dismiss) private var dismiss
     let itemID: String
     let kind: String
+    var added: (JSON) -> Void = { _ in }
     @State private var entries: [JSON] = []
     @State private var offset = 0
     @State private var more = true
@@ -421,6 +446,7 @@ struct SeriesPicker: View {
                                 "series_id": entry["id"], "item_id": .string(itemID), "include_nsfw": .bool(app.nsfw),
                             ])
                             guard result["found"].bool else { throw CanalaveError.rejected }
+                            added(result)
                             dismiss()
                         } catch { app.report(error) }
                     }
@@ -438,7 +464,8 @@ struct SeriesPicker: View {
         defer { loading = false }
         do {
             let result = try await app.api().call("series-list", [
-                "offset": .integer(offset), "include_nsfw": .bool(app.nsfw), "item_kind": .string(kind),
+                "offset": .integer(offset), "include_nsfw": .bool(app.nsfw),
+                "nsfw_only": .bool(app.nsfw), "item_kind": .string(kind == "media" ? "file" : kind),
             ])
             let incoming = result["items"].array
             entries.append(contentsOf: incoming)

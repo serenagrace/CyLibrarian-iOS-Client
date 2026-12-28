@@ -69,16 +69,8 @@ struct AppNavigation: View {
             ZStack(alignment: .leading) {
                 NavigationStack(path: $path) {
                     page(.photos)
-                        .navigationDestination(for: Page.self) { target in page(target) }
-                        .toolbar {
-                            ToolbarItem(placement: .topBarLeading) {
-                                Button("Open sidebar", systemImage: "line.3.horizontal") { setDrawer(1) }
-                                    .accessibilityIdentifier("open-sidebar")
-                            }
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Button("Upload", systemImage: "plus") { uploading = true }
-                            }
-                        }
+                        .navigationDestination(for: Page.self) { target in page(target).toolbar { navigationControls } }
+                        .toolbar { navigationControls }
                 }
                 .accessibilityHidden(drawer > 0.5)
                 if drawer > 0 {
@@ -121,6 +113,16 @@ struct AppNavigation: View {
             })
         }
         .sheet(isPresented: $uploading) { UploadView() }
+    }
+
+    @ToolbarContentBuilder private var navigationControls: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button("Open sidebar", systemImage: "line.3.horizontal") { setDrawer(1) }
+                .accessibilityIdentifier("open-sidebar")
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button("Upload", systemImage: "plus") { uploading = true }
+        }
     }
 
     @ViewBuilder private func page(_ value: Page) -> some View {
