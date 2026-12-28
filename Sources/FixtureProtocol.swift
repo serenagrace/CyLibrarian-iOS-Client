@@ -5,6 +5,9 @@ final class FixtureProtocol: URLProtocol {
     private static let lock = NSLock()
     private static var removed: Set<String> = []
     private static var failOnce = false
+    private static var textConflict = false
+    private static var chapters: [Int: String] = [:]
+    private static var revision = 1
 
     static func configure() {
         var configuration = Configuration()
@@ -15,6 +18,9 @@ final class FixtureProtocol: URLProtocol {
         lock.withLock {
             removed = []
             failOnce = ProcessInfo.processInfo.arguments.contains("--ui-testing-fail-once")
+            textConflict = ProcessInfo.processInfo.arguments.contains("--ui-testing-text-conflict")
+            chapters = [0: "First page.", 1: "Second page."]
+            revision = 1
         }
     }
 
@@ -46,7 +52,11 @@ final class FixtureProtocol: URLProtocol {
                 return
             }
             let removed = Self.lock.withLock { Self.removed }
-            let all = (0..<120).map(Self.item).filter { !removed.contains($0["id"].string) }
+            let all = (0..<120).map { index -> JSON in
+                let item = Self.item(index)
+                guard args["item_kind"].string == "text" else { return item }
+                return .object(item.object.merging(["kind": .string("text"), "name": .string("Document \(index + 1)")]) { _, new in new })
+            }.filter { !removed.contains($0["id"].string) }
             let offset = args["offset"].int
             let page = Array(all.dropFirst(offset).prefix(30))
             value = .object([
@@ -70,6 +80,28 @@ final class FixtureProtocol: URLProtocol {
             _ = Self.lock.withLock { Self.removed.insert(args["item_id"].string) }
         } else if operation == "tag" {
             value = .object(["found": .bool(true), "applied_tags": .strings(["baseball"]), "marked_nsfw": .bool(false)])
+        } else if operation == "text-read" {
+            guard args["page"] != .null else { respond(Data("{}".utf8), code: 400); return }
+            value = Self.lock.withLock {
+                .object(["found": .bool(true), "pages": .integer(2), "revision": .integer(Self.revision),
+                         "content": .string(Self.chapters[args["page"].int] ?? ""), "next_offset": .null])
+            }
+        } else if operation == "text-update" {
+            guard args["page"] != .null else { respond(Data("{}".utf8), code: 400); return }
+            value = Self.lock.withLock {
+                if Self.textConflict {
+                    Self.textConflict = false
+                    return .object(["found": .bool(true), "conflict": .bool(true)])
+                }
+                let page = args["page"].int
+                let old = Array((Self.chapters[page] ?? "").unicodeScalars)
+                let start = args["edit_start"].int, end = start + args["edit_delete"].int
+                guard start >= 0, end >= start, end <= old.count else { return .object(["found": .bool(false)]) }
+                Self.chapters[page] = String(String.UnicodeScalarView(old[..<start])) + args["text"].string
+                    + String(String.UnicodeScalarView(old[end...]))
+                Self.revision += 1
+                return .object(["found": .bool(true)])
+            }
         } else if ["review", "face"].contains(operation) { value = .object(["found": .bool(false)]) }
         respond((try? JSONEncoder().encode(value)) ?? Data("{}".utf8))
     }

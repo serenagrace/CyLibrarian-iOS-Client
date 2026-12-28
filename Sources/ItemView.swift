@@ -49,7 +49,7 @@ struct ItemView: View {
                     if trash && item.isText {
                         ContentUnavailableView("Restore to read this text", systemImage: "doc.text")
                     } else if trash { RemoteImage(id: item.id, trash: true) }
-                    else if item.isText { TextReader(id: parentID ?? item.id, page: parentID == nil ? nil : items.filter(\.isText).firstIndex(of: item)) }
+                    else if item.isText { TextReader(id: parentID ?? item.id) }
                     else if item.isVideo { VideoPage(id: item.id, active: selected == item.id) }
                     else { RemoteImage(id: item.id, trash: trash, full: !trash) }
                 }
@@ -282,7 +282,8 @@ struct ActivityShare: UIViewControllerRepresentable {
 struct TextReader: View {
     @EnvironmentObject private var app: AppModel
     let id: String
-    var page: Int?
+    @State private var page = 0
+    @State private var pages = 1
     @State private var content = ""
     @State private var next: Int? = 0
     @State private var revision: Int?
@@ -294,6 +295,19 @@ struct TextReader: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+                if pages > 1 {
+                    HStack {
+                        Button("Previous") { Task { await changePage(page - 1) } }.disabled(page == 0 || loading)
+                        Spacer()
+                        Menu("Page \(page + 1) of \(pages)") {
+                            ForEach(0..<pages, id: \.self) { number in
+                                Button("Page \(number + 1)") { Task { await changePage(number) } }
+                            }
+                        }.disabled(loading)
+                        Spacer()
+                        Button("Next") { Task { await changePage(page + 1) } }.disabled(page + 1 >= pages || loading)
+                    }
+                }
                 Text(content).font(.body).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 if loading { ProgressView() }
                 else if let error {
@@ -301,11 +315,12 @@ struct TextReader: View {
                     Button("Retry") { Task { await load() } }
                 } else if next != nil { Button("Load more") { Task { await load() } } }
                 if !content.isEmpty { Button("Edit loaded text") { draft = content; editing = true } }
-                if !content.isEmpty { ShareLink(item: content) { Label("Share text", systemImage: "square.and.arrow.up") } }
+                if !content.isEmpty { ShareLink(item: content) { Label("Share loaded text", systemImage: "square.and.arrow.up") } }
             }.padding(24)
         }
         .background(Color(uiColor: .systemBackground))
         .task { if content.isEmpty { await load() } }
+        .refreshable { await changePage(page) }
         .sheet(isPresented: $editing) {
             NavigationStack {
                 TextEditor(text: $draft).padding()
@@ -327,11 +342,12 @@ struct TextReader: View {
         defer { loading = false }
         do {
             let result = try await app.api().call("text-read", [
-                "item_id": .string(id), "page": page.map(JSON.integer) ?? .null, "offset": .integer(offset), "include_nsfw": .bool(app.nsfw),
+                "item_id": .string(id), "page": .integer(page), "offset": .integer(offset), "include_nsfw": .bool(app.nsfw),
             ])
             guard result["found"].bool else { throw CanalaveError.rejected }
             if let revision, revision != result["revision"].int { throw CanalaveError.rejected }
             revision = result["revision"].int
+            pages = max(1, result["pages"].int)
             content += result["content"].string
             next = result["next_offset"] == .null ? nil : result["next_offset"].int
         } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
@@ -339,15 +355,19 @@ struct TextReader: View {
 
     private func save() async {
         guard let revision else { return }
+        if draft == content { editing = false; return }
         loading = true
         defer { loading = false }
         do {
+            let edit = TextEdit(before: content, after: draft)
+            guard edit.replacement.utf8.count <= 256 * 1024 else { throw CanalaveError.editSize }
             let result = try await app.api().call("text-update", [
-                "item_id": .string(id), "page": page.map(JSON.integer) ?? .null, "text": .string(draft),
-                "edit_start": .integer(0), "edit_delete": .integer(content.unicodeScalars.count),
+                "item_id": .string(id), "page": .integer(page), "text": .string(edit.replacement),
+                "edit_start": .integer(edit.start), "edit_delete": .integer(edit.deleted),
                 "revision": .integer(revision), "include_nsfw": .bool(app.nsfw),
             ])
             guard result["found"].bool else { throw CanalaveError.rejected }
+            guard !result["conflict"].bool else { throw CanalaveError.conflict }
             editing = false
             content = ""
             next = 0
@@ -355,6 +375,15 @@ struct TextReader: View {
         } catch { app.report(error) }
         loading = false
         if !editing { await load() }
+    }
+
+    private func changePage(_ number: Int) async {
+        guard !loading, number >= 0, number < pages else { return }
+        page = number
+        content = ""
+        next = 0
+        revision = nil
+        await load()
     }
 }
 
@@ -371,6 +400,9 @@ struct SeriesView: View {
         List {
             if loading { ProgressView() }
             Section {
+                if pages.contains(where: { $0["kind"].string == "text" }) {
+                    NavigationLink("Read text pages") { TextReader(id: id) }
+                }
                 Button(data["complete"].bool ? "Reopen series" : "Mark complete") {
                     Task { await action("series-complete", ["complete": .bool(!data["complete"].bool)]) }
                 }
@@ -378,8 +410,12 @@ struct SeriesView: View {
             }
             Section("Pages") {
                 ForEach(pages, id: \.self) { page in
-                    NavigationLink(page["name"].string) {
-                        ItemView(items: pages.map { LibraryItem(value: $0) }, initial: page["id"].string, parentID: id)
+                    if page["kind"].string == "text" { Text(page["name"].string) }
+                    else {
+                        NavigationLink(page["name"].string) {
+                            ItemView(items: pages.filter { $0["kind"].string != "text" }.map { LibraryItem(value: $0) },
+                                     initial: page["id"].string, parentID: id)
+                        }
                     }
                 }
                 .onMove { from, to in

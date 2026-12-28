@@ -161,6 +161,17 @@ final class ArchiveTests: XCTestCase {
                           Vault.account("certificate", origin: "https://one.test"))
     }
 
+    func testTextEditUsesServerCodePointOffsets() {
+        let edit = TextEdit(before: "A\u{1f469}\u{200d}\u{1f4bb} blue shirt", after: "A\u{1f469}\u{200d}\u{1f4bb} red shirt")
+        XCTAssertEqual(edit.start, 5)
+        XCTAssertEqual(edit.deleted, 4)
+        XCTAssertEqual(edit.replacement, "red")
+        let original = String(repeating: "large chapter ", count: 30000)
+        let insertion = TextEdit(before: original, after: original + "x")
+        XCTAssertEqual(insertion.deleted, 0)
+        XCTAssertEqual(insertion.replacement, "x")
+    }
+
     func testIncrementalRemovalAdjustsOffsetAndTimeline() async throws {
         var offsets: [Int] = []
         let api = api { request in

@@ -2,9 +2,10 @@ import XCTest
 
 final class NavigationTests: XCTestCase {
     private let first = "item-00000000-0000-0000-0000-000000000001"
-    private func launch(failOnce: Bool = false) -> XCUIApplication {
+    private func launch(failOnce: Bool = false, textConflict: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing"] + (failOnce ? ["--ui-testing-fail-once"] : [])
+            + (textConflict ? ["--ui-testing-text-conflict"] : [])
         app.launch()
         return app
     }
@@ -89,5 +90,44 @@ final class NavigationTests: XCTestCase {
                    withVelocity: .slow, thenHoldForDuration: 0.2)
         expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: app.buttons["open-sidebar"])
         waitForExpectations(timeout: 5)
+    }
+
+    func testTextPagesAndEditing() {
+        let app = launch()
+        openText(app)
+        XCTAssertTrue(app.staticTexts["First page."].waitForExistence(timeout: 10))
+        app.buttons["Next"].tap()
+        XCTAssertTrue(app.staticTexts["Second page."].waitForExistence(timeout: 10))
+        app.buttons["Edit loaded text"].tap()
+        let editor = app.textViews.firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        editor.tap()
+        editor.typeText("edited")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'edited'")).firstMatch.waitForExistence(timeout: 10))
+    }
+
+    func testTextConflictKeepsDraft() {
+        let app = launch(textConflict: true)
+        openText(app)
+        let edit = app.buttons["Edit loaded text"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        edit.tap()
+        app.textViews.firstMatch.tap()
+        app.textViews.firstMatch.typeText("preserve")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.alerts["Canalave"].waitForExistence(timeout: 10))
+        app.alerts.buttons["OK"].tap()
+        XCTAssertTrue((app.textViews.firstMatch.value as? String)?.contains("preserve") == true)
+    }
+
+    private func openText(_ app: XCUIApplication) {
+        app.buttons["open-sidebar"].tap()
+        let text = app.buttons["Text"]
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        text.tap()
+        let item = app.buttons[first].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 10))
+        item.tap()
     }
 }

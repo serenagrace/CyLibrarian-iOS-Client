@@ -20,7 +20,7 @@ actor PreviewCache {
     }
 
     func image(api: ArchiveAPI, id: String, nsfw: Bool, trash: Bool, full: Bool) async throws -> UIImage {
-        let origin = await api.origin.absoluteString
+        let origin = api.origin.absoluteString
         let key = PortalTLS.digest(Data("\(origin)\n\(id)\n\(nsfw)\n\(trash)\n\(full)".utf8))
         if let image = memory.object(forKey: key as NSString) { return image }
         if let existing = inFlight[key] { return try await existing.value }
@@ -186,7 +186,8 @@ struct ZoomImage: UIViewRepresentable {
     }
 }
 
-final class VideoLoader: NSObject, AVAssetResourceLoaderDelegate {
+// Delegate callbacks and mutable job bookkeeping share the loader's serial queue.
+final class VideoLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
     let queue = DispatchQueue(label: "io.serenegrace.cylibrarian.video")
     private let api: ArchiveAPI
     private let id: String

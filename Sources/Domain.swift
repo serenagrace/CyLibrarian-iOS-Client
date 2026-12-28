@@ -119,7 +119,7 @@ enum Selection {
 }
 
 enum CanalaveError: LocalizedError {
-    case address, configuration, session, response, http(Int), oversized, unavailable, rejected
+    case address, configuration, session, response, http(Int), oversized, unavailable, rejected, conflict, editSize
     var errorDescription: String? {
         switch self {
         case .address: "Use an HTTPS origin without a path, credentials, query, or fragment."
@@ -130,7 +130,26 @@ enum CanalaveError: LocalizedError {
         case .oversized: "The file exceeds the server's 2 GiB upload limit."
         case .unavailable: "Unable to connect to Canalave. Check the network, VPN, and trusted certificate."
         case .rejected: "The item is no longer available or the action could not be applied."
+        case .conflict: "This text changed elsewhere. Copy your edits, cancel, and refresh before saving."
+        case .editSize: "A single text edit is limited to 256 KiB. Save a smaller change."
         }
+    }
+}
+
+struct TextEdit {
+    let start: Int
+    let deleted: Int
+    let replacement: String
+
+    init(before: String, after: String) {
+        let old = Array(before.unicodeScalars), new = Array(after.unicodeScalars)
+        var prefix = 0, suffix = 0
+        while prefix < min(old.count, new.count), old[prefix] == new[prefix] { prefix += 1 }
+        while suffix < min(old.count, new.count) - prefix,
+              old[old.count - suffix - 1] == new[new.count - suffix - 1] { suffix += 1 }
+        start = prefix
+        deleted = old.count - prefix - suffix
+        replacement = String(String.UnicodeScalarView(new[prefix..<(new.count - suffix)]))
     }
 }
 
