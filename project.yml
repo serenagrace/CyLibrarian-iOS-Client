@@ -1,0 +1,64 @@
+name: CyLibrarian
+options:
+  bundleIdPrefix: io.serenegrace
+  deploymentTarget:
+    iOS: "18.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+targets:
+  CyLibrarian:
+    type: application
+    platform: iOS
+    sources: [Sources]
+    dependencies:
+      - sdk: libsqlite3.tbd
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.serenegrace.cylibrarian
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: build/Info.plist
+      properties:
+        CFBundleDisplayName: CyLibrarian
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        NSPhotoLibraryUsageDescription: Select albums and original photos or videos to back up to your private Canalave server.
+        NSPhotoLibraryAddUsageDescription: Save downloaded photos and videos to your photo library.
+        NSLocalNetworkUsageDescription: Connect to your private Canalave portal over your existing network or VPN.
+        UIBackgroundModes: [processing]
+        BGTaskSchedulerPermittedIdentifiers: [io.serenegrace.cylibrarian.backup]
+        ITSAppUsesNonExemptEncryption: false
+  CyLibrarianTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: CyLibrarian
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+  CyLibrarianUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: CyLibrarian
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  CyLibrarian:
+    build:
+      targets:
+        CyLibrarian: all
+    test:
+      targets: [CyLibrarianTests, CyLibrarianUITests]
+
