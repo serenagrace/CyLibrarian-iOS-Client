@@ -76,6 +76,16 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual(survivor.frame.minY, before, accuracy: 40)
     }
 
+    func testArchivingAllLoadedPhotosContinuesPaging() {
+        let app = launch()
+        XCTAssertTrue(app.buttons[first].firstMatch.waitForExistence(timeout: 20))
+        app.buttons["Browse options"].tap()
+        app.buttons["Select all loaded"].tap()
+        app.buttons["Archive"].tap()
+        let next = app.buttons["item-00000000-0000-0000-0000-000000000031"].firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 15))
+    }
+
     func testDrawerPartialSwipeStaysOpen() {
         let app = launch()
         app.buttons["open-sidebar"].tap()

@@ -15,6 +15,7 @@ final class BrowseModel: ObservableObject {
     private var generation = 0
     private var task: Task<Void, Never>?
     private var initialized = false
+    private(set) var failedReset = false
 
     init(filter: BrowseFilter) { self.filter = filter }
 
@@ -52,7 +53,10 @@ final class BrowseModel: ObservableObject {
                 if reset || !initialized { years = result["timeline"].array }
                 initialized = true
             } catch {
-                if revision == generation && !Task.isCancelled { self.error = error.localizedDescription }
+                if revision == generation && !Task.isCancelled {
+                    failedReset = reset
+                    self.error = error.localizedDescription
+                }
             }
         }
     }
@@ -164,7 +168,7 @@ struct BrowseView: View {
                 ContentUnavailableView {
                     Label("Could not load library", systemImage: "wifi.exclamationmark")
                 } description: { Text(error) } actions: {
-                    Button("Retry") { load(reset: model.items.isEmpty) }.buttonStyle(.borderedProminent)
+                    Button("Retry") { load(reset: model.failedReset || model.items.isEmpty) }.buttonStyle(.borderedProminent)
                 }
             } else if model.items.isEmpty && !model.loading {
                 ContentUnavailableView("No items", systemImage: "photo.on.rectangle",
@@ -190,6 +194,15 @@ struct BrowseView: View {
         .onChange(of: model.filter.query) { old, value in if value.isEmpty && !old.isEmpty { load(reset: true) } }
         .navigationTitle(model.selected.isEmpty ? title : "\(model.selected.count) selected")
         .navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .top) {
+            if let error = model.error, !model.items.isEmpty {
+                HStack {
+                    Label(error, systemImage: "wifi.exclamationmark").font(.caption).lineLimit(2)
+                    Spacer()
+                    Button("Retry") { load(reset: model.failedReset) }
+                }.padding(10).background(.regularMaterial)
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -363,6 +376,7 @@ struct BrowseView: View {
         }
         model.remove(ids)
         if let saved { position.scrollTo(id: saved, anchor: .top) }
+        if model.items.isEmpty && model.more { load() }
     }
 
     private func loadCollections() async {
