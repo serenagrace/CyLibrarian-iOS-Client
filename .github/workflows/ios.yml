@@ -13,6 +13,9 @@ jobs:
   validate:
     runs-on: macos-15-intel
     timeout-minutes: 45
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
     steps:
       - uses: actions/checkout@v4
       - name: Generate project
@@ -32,6 +35,12 @@ jobs:
             -parallel-testing-enabled NO -derivedDataPath build/Debug \
             -resultBundlePath build/TestResults.xcresult CODE_SIGNING_ALLOWED=NO test \
             | tee build/test.log
+      - name: Export test attachments
+        if: always()
+        run: |
+          if [ -d build/TestResults.xcresult ]; then
+            xcrun xcresulttool export attachments --path build/TestResults.xcresult --output-path build/Attachments
+          fi
       - name: Build universal simulator app
         run: |
           set -o pipefail
@@ -57,4 +66,5 @@ jobs:
             build/*.zip
             build/*.log
             build/TestResults.xcresult
+            build/Attachments
           retention-days: 14

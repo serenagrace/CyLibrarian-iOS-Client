@@ -79,7 +79,7 @@ final class NavigationTests: XCTestCase {
     func testArchivingAllLoadedPhotosContinuesPaging() {
         let app = launch()
         XCTAssertTrue(app.buttons[first].firstMatch.waitForExistence(timeout: 20))
-        app.buttons["Browse options"].tap()
+        tapOnScreen(app.buttons["Browse options"], in: app)
         app.buttons["Select all loaded"].tap()
         app.buttons["Archive"].tap()
         let next = app.buttons["item-00000000-0000-0000-0000-000000000031"].firstMatch
@@ -135,9 +135,16 @@ final class NavigationTests: XCTestCase {
         app.buttons["open-sidebar"].tap()
         let text = app.buttons["Text"]
         XCTAssertTrue(text.waitForExistence(timeout: 5))
-        text.tap()
+        tapOnScreen(text, in: app)
         let item = app.buttons[first].firstMatch
         XCTAssertTrue(item.waitForExistence(timeout: 10))
         item.tap()
+    }
+
+    private func tapOnScreen(_ element: XCUIElement, in app: XCUIApplication) {
+        XCTAssertTrue(element.waitForExistence(timeout: 10))
+        let frame = element.frame
+        XCTAssertTrue(app.frame.contains(CGPoint(x: frame.midX, y: frame.midY)))
+        element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
 }
