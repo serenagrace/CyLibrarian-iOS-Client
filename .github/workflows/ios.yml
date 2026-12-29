@@ -1,0 +1,70 @@
+name: iOS
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate project
+        run: |
+          command -v xcodegen || brew install xcodegen
+          if [ -d /Applications/Xcode_16.4.app ]; then
+            sudo xcode-select --switch /Applications/Xcode_16.4.app/Contents/Developer
+          fi
+          xcodebuild -version
+          xcodegen generate
+      - name: Test native client
+        run: |
+          set -o pipefail
+          DEVICE="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d.get("isAvailable") and d["name"].startswith("iPhone")))')"
+          xcodebuild -project CyLibrarian.xcodeproj -scheme CyLibrarian \
+            -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE" \
+            -parallel-testing-enabled NO -derivedDataPath build/Debug \
+            -resultBundlePath build/TestResults.xcresult CODE_SIGNING_ALLOWED=NO test \
+            | tee build/test.log
+      - name: Export test attachments
+        if: always()
+        run: |
+          if [ -d build/TestResults.xcresult ]; then
+            xcrun xcresulttool export attachments --path build/TestResults.xcresult --output-path build/Attachments
+          fi
+      - name: Build universal simulator app
+        run: |
+          set -o pipefail
+          xcodebuild -project CyLibrarian.xcodeproj -scheme CyLibrarian \
+            -configuration Release -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/Release ARCHS='arm64 x86_64' ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO build | tee build/simulator.log
+          ditto -c -k --keepParent build/Release/Build/Products/Release-iphonesimulator/CyLibrarian.app \
+            build/CyLibrarian-simulator.zip
+      - name: Build unsigned device archive
+        run: |
+          set -o pipefail
+          xcodebuild -project CyLibrarian.xcodeproj -scheme CyLibrarian \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath build/CyLibrarian.xcarchive CODE_SIGNING_ALLOWED=NO archive \
+            | tee build/device.log
+          ditto -c -k --keepParent build/CyLibrarian.xcarchive build/CyLibrarian-unsigned.xcarchive.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-ios
+          path: |
+            build/*.zip
+            build/*.log
+            build/TestResults.xcresult
+            build/Attachments
+          retention-days: 14
