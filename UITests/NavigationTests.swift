@@ -81,9 +81,14 @@ final class NavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons[first].firstMatch.waitForExistence(timeout: 20))
         tapOnScreen(app.buttons["Browse options"], in: app)
         app.buttons["Select all loaded"].tap()
+        let title = app.navigationBars.element(boundBy: 0).identifier
+        guard let count = Int(title.split(separator: " ").first ?? "") else {
+            return XCTFail("Selection count missing: \(title)")
+        }
         app.buttons["Archive"].tap()
-        let next = app.buttons["item-00000000-0000-0000-0000-000000000031"].firstMatch
+        let next = app.buttons[String(format: "item-00000000-0000-0000-0000-%012d", count + 1)].firstMatch
         XCTAssertTrue(next.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons[first].exists)
     }
 
     func testDrawerPartialSwipeStaysOpen() {
@@ -126,9 +131,23 @@ final class NavigationTests: XCTestCase {
         app.textViews.firstMatch.tap()
         app.textViews.firstMatch.typeText("preserve")
         app.buttons["Save"].tap()
-        XCTAssertTrue(app.alerts["Canalave"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.alerts["Unable to save text"].waitForExistence(timeout: 10))
         app.alerts.buttons["OK"].tap()
         XCTAssertTrue((app.textViews.firstMatch.value as? String)?.contains("preserve") == true)
+    }
+
+    func testUploadErrorKeepsSubmissionOpen() {
+        let app = launch()
+        app.buttons["Upload"].tap()
+        let field = app.textFields["https://example.com/item"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("invalid")
+        app.buttons["Submit URL"].tap()
+        XCTAssertTrue(app.alerts["Upload failed"].waitForExistence(timeout: 10))
+        app.alerts.buttons["OK"].tap()
+        XCTAssertEqual(field.value as? String, "invalid")
+        XCTAssertTrue(app.buttons["Submit URL"].exists)
     }
 
     private func openText(_ app: XCUIApplication) {

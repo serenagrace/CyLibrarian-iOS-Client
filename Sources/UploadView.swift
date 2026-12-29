@@ -25,6 +25,7 @@ struct UploadView: View {
     @State private var busy = false
     @State private var progress = ""
     @State private var work: Task<Void, Never>?
+    @State private var error: String?
     var body: some View {
         NavigationStack {
             Form {
@@ -61,7 +62,7 @@ struct UploadView: View {
                             progress = "Uploading \(index + 1) of \(value.count)"
                             try await upload(media.url, name: media.name)
                         } catch {
-                            if !(error is CancellationError) { app.report(error) }
+                            if !(error is CancellationError) { self.error = error.localizedDescription }
                             return
                         }
                     }
@@ -82,9 +83,12 @@ struct UploadView: View {
                             try await upload(file, name: file.lastPathComponent)
                         }
                         progress = "Uploads accepted."
-                    } catch { if !(error is CancellationError) { app.report(error) } }
+                    } catch { if !(error is CancellationError) { self.error = error.localizedDescription } }
                 }
             }
+            .alert("Upload failed", isPresented: Binding(
+                get: { error != nil }, set: { if !$0 { error = nil } }
+            )) { Button("OK") { error = nil } } message: { Text(error ?? "") }
             .onDisappear { work?.cancel() }
         }
     }
@@ -115,6 +119,6 @@ struct UploadView: View {
             ])
             url = ""
             progress = "URL submitted for ingest."
-        } catch { app.report(error) }
+        } catch { self.error = error.localizedDescription }
     }
 }

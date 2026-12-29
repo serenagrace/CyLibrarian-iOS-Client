@@ -291,6 +291,7 @@ struct TextReader: View {
     @State private var error: String?
     @State private var editing = false
     @State private var draft = ""
+    @State private var editError: String?
 
     var body: some View {
         ScrollView {
@@ -330,6 +331,9 @@ struct TextReader: View {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Save") { Task { await save() } }.disabled(loading)
                         }
+                        .alert("Unable to save text", isPresented: Binding(
+                            get: { editError != nil }, set: { if !$0 { editError = nil } }
+                        )) { Button("OK") { editError = nil } } message: { Text(editError ?? "") }
                     }
             }
         }
@@ -372,7 +376,7 @@ struct TextReader: View {
             content = ""
             next = 0
             self.revision = nil
-        } catch { app.report(error) }
+        } catch { editError = error.localizedDescription }
         loading = false
         if !editing { await load() }
     }
