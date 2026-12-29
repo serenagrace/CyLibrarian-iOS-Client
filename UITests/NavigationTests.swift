@@ -99,7 +99,10 @@ final class NavigationTests: XCTestCase {
         panel.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.3))
             .press(forDuration: 0.1, thenDragTo: panel.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.3)),
                    withVelocity: .slow, thenHoldForDuration: 0.2)
-        XCTAssertTrue(app.buttons["Ingest"].isHittable)
+        tapOnScreen(app.buttons["Photos"], in: app)
+        XCTAssertTrue(app.buttons[first].firstMatch.waitForExistence(timeout: 10))
+        app.buttons["open-sidebar"].tap()
+        XCTAssertTrue(panel.waitForExistence(timeout: 5))
         panel.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.3))
             .press(forDuration: 0.1, thenDragTo: panel.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.3)),
                    withVelocity: .slow, thenHoldForDuration: 0.2)

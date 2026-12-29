@@ -177,7 +177,9 @@ struct BrowseView: View {
             }
         }
         .scrollPosition($position)
-        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, value in scrollY = value }
+        .onScrollGeometryChange(for: CGFloat.self) {
+            $0.contentOffset.y + $0.contentInsets.top
+        } action: { _, value in scrollY = value }
         .onPreferenceChange(CellFrames.self) { value in
             frames = value
             if let saved = anchor, let frame = value[saved.0] {
