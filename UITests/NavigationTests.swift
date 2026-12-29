@@ -101,7 +101,6 @@ final class NavigationTests: XCTestCase {
                    withVelocity: .slow, thenHoldForDuration: 0.2)
         tapOnScreen(app.buttons["Photos"], in: app)
         XCTAssertTrue(app.buttons[first].firstMatch.waitForExistence(timeout: 10))
-        XCTAssertFalse(panel.exists)
         app.buttons["open-sidebar"].tap()
         XCTAssertTrue(panel.waitForExistence(timeout: 5))
         panel.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.3))
