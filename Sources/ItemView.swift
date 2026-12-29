@@ -331,10 +331,10 @@ struct TextReader: View {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Save") { Task { await save() } }.disabled(loading)
                         }
-                        .alert("Unable to save text", isPresented: Binding(
-                            get: { editError != nil }, set: { if !$0 { editError = nil } }
-                        )) { Button("OK") { editError = nil } } message: { Text(editError ?? "") }
                     }
+                    .alert("Unable to save text", isPresented: Binding(
+                        get: { editError != nil }, set: { if !$0 { editError = nil } }
+                    )) { Button("OK") { editError = nil } } message: { Text(editError ?? "") }
             }
         }
     }
